@@ -33,26 +33,26 @@ USER_AGENT = "VictorianPreferenceFlowCharts/1.0 (educational analysis)"
 # Brand colours taken from each party's own website CSS (checked 18 Dec 2026):
 # Labor: viclabor.com.au --brand-colors---labor-red (alp.org.au uses the same red).
 # Liberal: liberal.org.au, its most-used brand colour.
-# Nationals: vic.nationals.org.au theme-color / --wp--preset--color--accent (green).
-# Greens: greens.org.au logo green, the brighter of its two main greens, which keeps
-#   it apart from the Nationals' darker green.
+# Nationals: a lighter tint of the Liberal blue, so the Coalition reads as one bloc
+#   while Liberal and Nationals candidates in the same seat (e.g. Ripon) stay apart.
+# Greens: greens.org.au logo green.
 # One Nation: onenation.org.au --gcid-secondary-color (orange).
 PARTY_COLOURS = {
     "labor": "#E43840",
     "liberal": "#003388",
-    "nationals": "#0B6E42",
+    "nationals": "#6685B8",
     "greens": "#00A651",
     "one_nation": "#F36C21",
     "other": "#888888",
 }
 
+# Legend entries: label and the party groups whose swatches it shows.
 PARTY_LABELS = [
-    ("labor", "Labor"),
-    ("liberal", "Liberal"),
-    ("nationals", "Nationals"),
-    ("greens", "Greens"),
-    ("one_nation", "One Nation"),
-    ("other", "Other parties / independents"),
+    ("Labor", ["labor"]),
+    ("Coalition (Liberal, Nationals)", ["liberal", "nationals"]),
+    ("Greens", ["greens"]),
+    ("One Nation", ["one_nation"]),
+    ("Other parties / independents", ["other"]),
 ]
 
 # The downloaded flow CSV predates the party-header fix. In that file the VEC
@@ -461,16 +461,17 @@ def make_sankey(district: DistrictData) -> go.Sankey:
 
 def make_annotations(trace: go.Sankey, retrieved: str) -> list[dict[str, Any]]:
     annotations: list[dict[str, Any]] = []
-    for index, (group, label) in enumerate(PARTY_LABELS):
+    for index, (label, groups) in enumerate(PARTY_LABELS):
+        swatches = "".join(f'<span style="color:{PARTY_COLOURS[group]}">●</span>' for group in groups)
         annotations.append(
             {
-                "text": f"● {label}",
+                "text": f"{swatches} {label}",
                 "xref": "paper",
                 "yref": "paper",
-                "x": 0.02 + index * 0.16,
+                "x": 0.02 + index * 0.19,
                 "y": 0.925,
                 "showarrow": False,
-                "font": {"size": 11, "color": PARTY_COLOURS[group]},
+                "font": {"size": 11, "color": PARTY_COLOURS[groups[0]]},
                 "xanchor": "left",
             }
         )

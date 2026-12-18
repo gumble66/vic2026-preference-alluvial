@@ -28,14 +28,14 @@ Party must be read from an explicit VEC candidate/party field or candidate data 
 | Party group | Treatment | Colour |
 |---|---|---|
 | Australian Labor Party / Labor | Major party | Labor red `#E43840` (viclabor.com.au) |
-| Liberal | Major party | Liberal blue `#003388` (liberal.org.au) |
-| Nationals | Major party | Nationals dark green `#0B6E42` (vic.nationals.org.au) |
+| Liberal | Major party (Coalition) | Liberal blue `#003388` (liberal.org.au) |
+| Nationals | Major party (Coalition) | Lighter tint of Liberal blue `#6685B8` |
 | Greens | Major party | Greens bright green `#00A651` (greens.org.au) |
 | One Nation | Named party | One Nation orange `#F36C21` (onenation.org.au) |
 | Other named parties | Other | Grey `#888888` |
 | Independent | Other | Grey `#888888` |
 
-Apply the candidate's party colour to their node. Colour outgoing links by the source candidate's party, including the transfer links from an excluded candidate. Retained links use the continuing candidate's colour. Include a visible legend. Colours are each party's own brand colour from its website. Nationals and Greens must remain distinguishable greens (dark and bright).
+Apply the candidate's party colour to their node. Colour outgoing links by the source candidate's party, including the transfer links from an excluded candidate. Retained links use the continuing candidate's colour. Include a visible legend. Colours are each party's own brand colour from its website, except the Nationals, who use a lighter tint of the Liberal blue. The legend groups Liberal and Nationals as one Coalition entry with both swatches; the two shades must stay distinguishable because both parties can contest the same seat (Ripon in 2026).
 
 An unknown or unmatched affiliation is a data warning, not a valid "other" classification. Report it in retrieval notes and resolve it before accepting the affected district's colour treatment.
 
@@ -68,7 +68,7 @@ Also produce retrieval notes containing the timestamp, number of districts disco
 
 1. Each included district has first-preference nodes and sequential exclusion stages matching its VEC distribution table.
 2. Every transfer link agrees with the VEC's reported excluded-candidate transfer row; every carried link agrees with the continuing candidate's prior tally.
-3. Where present, Labor nodes and source links are red; Liberal are blue; Nationals are dark green; Greens are bright green; One Nation are orange. Other named parties and independents are grey.
+3. Where present, Labor nodes and source links are red; Liberal are blue; Nationals are a lighter Liberal blue; Greens are green; One Nation are orange. Other named parties and independents are grey.
 4. A district containing major-party candidates must not render all candidates grey. The visible legend must match the plotted colours.
 5. Unknown party labels, parse failures and count mismatches are reported. They are not silently converted into a successful grey-coded plot.
 6. The selector displays all successfully parsed districts, and the output identifies any districts that were unavailable or skipped.

@@ -7,7 +7,7 @@ The chart distinguishes two kinds of bands:
 - **Retained votes**: a continuing candidate's existing tally carried into the next stage.
 - **Transferred preferences**: votes from the excluded candidate allocated to the next continuing candidate marked on the ballot.
 
-Band colours identify the party of the candidate whose pile is being carried or transferred. Each colour is the party's own brand colour, taken from its website: Labor red, Liberal blue, Nationals dark green, Greens bright green and One Nation orange. Other parties and independents are grey. Candidate tallies and source details are available on hover.
+Band colours identify the party of the candidate whose pile is being carried or transferred. Colours are the parties' own brand colours, taken from their websites: Labor red, Liberal blue, Greens green and One Nation orange. The Nationals use a lighter tint of the Liberal blue, and the legend groups both as the Coalition (they compete only in Ripon, where the two shades tell them apart). Other parties and independents are grey. Candidate tallies and source details are available on hover.
 
 ## Run it
 
