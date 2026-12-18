@@ -528,7 +528,6 @@ def build_dashboard(data: list[DistrictData], output: Path, retrieved: str) -> N
                 "args": [
                     {"visible": visible},
                     {
-                        "title": f"{district.district} District — 2026 preference flows",
                         "annotations": make_annotations(traces[selected], retrieved),
                     },
                 ],
@@ -536,7 +535,6 @@ def build_dashboard(data: list[DistrictData], output: Path, retrieved: str) -> N
         )
 
     figure.update_layout(
-        title=f"{data[0].district} District — 2026 preference flows",
         font={"family": "Arial, sans-serif", "size": 11},
         height=760,
         margin={"l": 20, "r": 20, "t": 155, "b": 55},
