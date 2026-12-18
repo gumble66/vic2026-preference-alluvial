@@ -1,0 +1,25 @@
+[project]
+name = "vic2026-preference-alluvial"
+version = "0.1.0"
+description = "Interactive alluvial plots of VEC 2026 Legislative Assembly preference flows"
+requires-python = ">=3.10"
+dependencies = [
+    "beautifulsoup4>=4.12",
+    "lxml>=5.0",
+    "pandas>=2.1",
+    "plotly>=5.20",
+    "requests>=2.31",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
+
+[tool.ruff]
+line-length = 120
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
