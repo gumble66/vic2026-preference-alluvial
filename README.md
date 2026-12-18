@@ -9,6 +9,8 @@ The chart distinguishes two kinds of bands:
 
 Band colours identify the party of the candidate whose pile is being carried or transferred. Colours are the parties' own brand colours, taken from their websites: Labor red, Liberal blue, Greens green and One Nation orange. The Nationals use a lighter tint of the Liberal blue, and the legend groups both as the Coalition (they compete only in Ripon, where the two shades tell them apart). Other parties and independents are grey. Candidate tallies and source details are available on hover.
 
+**Live dashboard:** https://gumble66.github.io/vic2026-preference-alluvial/
+
 ## Run it
 
 Needs [uv](https://docs.astral.sh/uv/) (Python 3.10 or later is fetched automatically).
@@ -26,7 +28,7 @@ make help     # list all targets
 | `make install` | `uv sync` |
 | `make scrape` | `uv run python vic2026_preference_alluvial.py` |
 | `make rebuild` | `uv run python vic2026_preference_alluvial.py --from-csv output/victoria_2026_preference_flows.csv` |
-| `make pages` | copy the dashboard to `github-pages/index.html` |
+| `make pages` | copy the dashboard to `github-pages/index.html`; pushing it to `main` redeploys GitHub Pages (`.github/workflows/pages.yml`) |
 | `make test` | `uv run pytest -q` |
 | `make lint` / `make fix` | `uv run ruff check .` and `uv run ruff format` |
 
