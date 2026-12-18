@@ -1,3 +1,5 @@
+import itertools
+
 from vic2026_preference_alluvial import candidate_lookup, clean_text, numeric, party_group
 
 
@@ -37,10 +39,14 @@ def test_stacked_node_centres_never_overlap():
     from vic2026_preference_alluvial import stacked_node_centres
 
     height, pad = 500.0, 12.0
-    columns = [[5967, 13754, 690, 463, 2815, 4534, 981, 11376], [6031, 4681, 13851, 11431, 776, 2913, 997], [23025, 17555]]
+    columns = [
+        [5967, 13754, 690, 463, 2815, 4534, 981, 11376],
+        [6031, 4681, 13851, 11431, 776, 2913, 997],
+        [23025, 17555],
+    ]
     scale = min((height - (len(c) - 1) * pad) / sum(c) for c in columns)
     for column, centres in zip(columns, stacked_node_centres(columns, height=height, pad=pad)):
         spans = [((y * height) - v * scale / 2, (y * height) + v * scale / 2) for v, y in zip(column, centres)]
         assert spans[0][0] >= -0.5 and spans[-1][1] <= height + 0.5
-        for (_, upper_end), (lower_start, _) in zip(spans, spans[1:]):
+        for (_, upper_end), (lower_start, _) in itertools.pairwise(spans):
             assert lower_start - upper_end >= pad - 0.01
