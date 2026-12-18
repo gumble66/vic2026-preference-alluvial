@@ -10,6 +10,13 @@ def test_party_group_majors_and_other():
     assert party_group("") == "other"
 
 
+def test_party_group_does_not_match_lookalike_parties():
+    assert party_group("Labour DLP") == "other"
+    assert party_group("Libertarian (formerly Liberal Democrats)") == "other"
+    assert party_group("One Nation Victoria") == "other"
+    assert party_group("Australian Labor Party ") == "labor"
+
+
 def test_numeric_handles_commas_and_blanks():
     assert numeric("12,345") == 12345
     assert numeric("Excluded") == 0

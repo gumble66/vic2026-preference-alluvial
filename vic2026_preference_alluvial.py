@@ -12,7 +12,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from io import StringIO
 from pathlib import Path
@@ -66,6 +66,11 @@ class DistrictData:
     first_preferences: dict[str, int]
     transfer_rounds: list[tuple[str, dict[str, int]]]
     snapshot_rows: list[dict[str, Any]]
+    warnings: list[str] = field(default_factory=list)
+
+
+INDEPENDENT = "Independent"
+UNKNOWN_PARTY = "Unknown (unmatched)"
 
 
 def clean_text(value: Any) -> str:
@@ -75,16 +80,21 @@ def clean_text(value: Any) -> str:
     return "" if text.lower().startswith("unnamed:") else text
 
 
+# Exact party names, matched case-insensitively. Substring matching is unsafe:
+# "Labour DLP" is not Labor and "Libertarian (formerly Liberal Democrats)" is not Liberal.
+MAJOR_PARTY_NAMES = {
+    "labor": {"australian labor party", "labor", "australian labor party (victorian branch)"},
+    "liberal": {"liberal", "liberal party", "liberal party of australia", "liberal party of australia (victoria)"},
+    "nationals": {"the nationals", "nationals", "national party", "national party of australia - victoria"},
+    "greens": {"the greens", "greens", "australian greens", "the australian greens - victoria"},
+}
+
+
 def party_group(party: str) -> str:
-    value = party.casefold()
-    if "labor" in value or "labour" in value:
-        return "labor"
-    if "liberal" in value:
-        return "liberal"
-    if "national" in value:
-        return "nationals"
-    if "green" in value:
-        return "greens"
+    value = re.sub(r"\s+", " ", party).strip().casefold()
+    for group, names in MAJOR_PARTY_NAMES.items():
+        if value in names:
+            return group
     return "other"
 
 
@@ -115,15 +125,70 @@ def find_district_pages(session: requests.Session) -> list[tuple[str, str]]:
         if "district" not in label.casefold() and "results" not in label.casefold():
             continue
         url = urljoin(DISTRICT_INDEX, href)
-        district = re.sub(r"\s+(?:District\s+)?results?$", "", label, flags=re.IGNORECASE).strip()
-        district = re.sub(r"\s+District$", "", district, flags=re.IGNORECASE).strip()
+        district = district_name(clean_text(anchor.get("data-area-name")) or label)
         if district:
             found[url] = district
     return sorted(((name, url) for url, name in found.items()), key=lambda pair: pair[0].casefold())
 
 
-def find_distribution_url(district_url: str, session: requests.Session) -> str:
-    soup = BeautifulSoup(fetch_html(district_url, session), "html.parser")
+def district_name(label: str) -> str:
+    """Reduce a VEC link label such as 'Albert Park District Elected member: ...' to 'Albert Park'."""
+    name = re.split(r"\s+Elected member", label, maxsplit=1, flags=re.IGNORECASE)[0]
+    name = re.sub(r"\s+results?$", "", name, flags=re.IGNORECASE).strip()
+    return re.sub(r"\s+District$", "", name, flags=re.IGNORECASE).strip()
+
+
+def name_key(name: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", name.upper())
+
+
+def extract_candidate_parties(html: str) -> dict[str, str]:
+    """Read the explicit Candidate/Party columns of the district page's first-preference table.
+
+    A blank Party cell means the VEC lists no registered party for that candidate; it is recorded
+    as Independent. Keys are display names as the VEC prints them.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    for table in soup.find_all("table"):
+        headers = [clean_text(th.get_text(" ", strip=True)).casefold() for th in table.select("thead th")]
+        if len(headers) < 2 or headers[0] != "candidate" or headers[1] != "party":
+            continue
+        parties: dict[str, str] = {}
+        for row in table.select("tbody tr"):
+            cells = [clean_text(td.get_text(" ", strip=True)) for td in row.find_all("td")]
+            if len(cells) >= 2 and cells[0]:
+                parties[cells[0]] = cells[1] or INDEPENDENT
+        if parties:
+            return parties
+    raise ValueError("No Candidate/Party table found on the district results page")
+
+
+def distribution_headers(html: str) -> list[tuple[str, str]]:
+    """Return (candidate, party) from the distribution table's header cells, in column order.
+
+    Each VEC header cell holds the candidate name in an <a> and, when there is one, the party
+    in a nested <div>. 'Total' and the blank first cell are skipped.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    for table in soup.find_all("table"):
+        cells = table.select("thead tr th")
+        if not cells or "first preference votes" not in table.get_text(" ", strip=True).casefold():
+            continue
+        headers: list[tuple[str, str]] = []
+        for cell in cells[1:]:
+            anchor = cell.find("a")
+            name = clean_text(anchor.get_text(" ", strip=True)) if anchor else ""
+            if not name or name.casefold().startswith("total"):
+                continue
+            party_div = cell.find("div")
+            headers.append((name, clean_text(party_div.get_text(" ", strip=True)) if party_div else ""))
+        if headers:
+            return headers
+    raise ValueError("Could not read candidate headers from the distribution table")
+
+
+def find_distribution_url(district_url: str, html: str) -> str:
+    soup = BeautifulSoup(html, "html.parser")
     for anchor in soup.find_all("a", href=True):
         href = anchor["href"]
         label = clean_text(anchor.get_text(" ", strip=True)).casefold()
@@ -132,45 +197,45 @@ def find_distribution_url(district_url: str, session: requests.Session) -> str:
     raise ValueError("No full preference distribution link found")
 
 
-def header_parts(column: Any) -> list[str]:
-    parts = list(column) if isinstance(column, tuple) else [column]
-    return [part for part in (clean_text(item) for item in parts) if part]
+def extract_distribution_table(html: str) -> tuple[pd.DataFrame, list[tuple[str, str]]]:
+    """Return the VEC count table and its (candidate, header party) columns in order.
 
-
-def extract_distribution_table(html: str) -> tuple[pd.DataFrame, list[str], list[str]]:
-    """Return the VEC count table, candidate names and party labels.
-
-    pandas combines the VEC table's two header rows into a MultiIndex where
-    available. Candidate and party labels are extracted from those levels.
+    pandas reads the counts; header names come from the HTML, because pandas
+    flattens each header cell's name and party into one string.
     """
-    tables = pd.read_html(StringIO(html), displayed_only=False)
-    for table in tables:
+    headers = distribution_headers(html)
+    for table in pd.read_html(StringIO(html), displayed_only=False):
         if table.empty:
             continue
         first_col = table.iloc[:, 0].map(clean_text)
         if not first_col.str.contains("First preference votes", case=False, regex=False).any():
             continue
-        names: list[str] = []
-        parties: list[str] = []
-        for index, column in enumerate(table.columns):
-            if index == 0:
-                continue
-            parts = header_parts(column)
-            if not parts:
-                continue
-            # Candidate names are the first meaningful column-header level;
-            # party is the other meaningful level in VEC's two-row header.
-            candidate = parts[0]
-            party = next((p for p in parts[1:] if party_group(p) != "other"), "")
-            if candidate.casefold() in {"total", "candidate", ""}:
-                continue
-            if candidate.casefold().startswith("total"):
-                continue
-            names.append(candidate)
-            parties.append(party)
-        if names:
-            return table, names, parties
+        if table.shape[1] - 1 < len(headers):
+            raise ValueError(f"Distribution table has {table.shape[1] - 1} count columns for {len(headers)} candidates")
+        return table, headers
     raise ValueError("Could not identify a VEC preference-distribution table")
+
+
+def assign_parties(
+    district: str, headers: list[tuple[str, str]], listed: dict[str, str]
+) -> tuple[dict[str, dict[str, str]], list[str]]:
+    """Join each distribution column to the district page's explicit party, by normalised name."""
+    by_key = {name_key(name): party for name, party in listed.items()}
+    candidates: dict[str, dict[str, str]] = {}
+    warnings: list[str] = []
+    for name, header_party in headers:
+        party = by_key.get(name_key(name))
+        if party is None:
+            warnings.append(f"{district}: {name} not found in the district page's Candidate/Party table")
+            party = header_party or UNKNOWN_PARTY
+        elif header_party and name_key(header_party) != name_key(party):
+            warnings.append(f"{district}: {name} party differs: district page '{party}', distribution '{header_party}'")
+        candidates[name] = {"party": party, "group": party_group(party)}
+    unused = set(by_key) - {name_key(name) for name, _ in headers}
+    for name, party in listed.items():
+        if name_key(name) in unused:
+            warnings.append(f"{district}: {name} ({party}) listed on district page but not in the distribution table")
+    return candidates, warnings
 
 
 def find_row(table: pd.DataFrame, pattern: str) -> int:
@@ -195,15 +260,14 @@ def candidate_lookup(name: str, candidates: dict[str, dict[str, str]]) -> str:
 
 
 def parse_district(name: str, district_url: str, session: requests.Session) -> DistrictData:
-    distribution_url = find_distribution_url(district_url, session)
-    html = fetch_html(distribution_url, session)
-    table, candidate_names, parties = extract_distribution_table(html)
+    district_html = fetch_html(district_url, session)
+    distribution_url = find_distribution_url(district_url, district_html)
+    listed_parties = extract_candidate_parties(district_html)
+    table, headers = extract_distribution_table(fetch_html(distribution_url, session))
 
-    # Map the table columns back to candidate labels and party affiliations.
-    # The first table column contains the count-step description.
-    candidates = {
-        candidate: {"party": party, "group": party_group(party)} for candidate, party in zip(candidate_names, parties)
-    }
+    # Column i+1 of the count table belongs to headers[i]; column 0 holds the count-step label.
+    candidate_names = [candidate for candidate, _ in headers]
+    candidates, warnings = assign_parties(name, headers, listed_parties)
     first_row = find_row(table, r"^First preference votes$")
     first_preferences = {
         candidate: numeric(table.iloc[first_row, column_index])
@@ -248,6 +312,7 @@ def parse_district(name: str, district_url: str, session: requests.Session) -> D
         first_preferences=first_preferences,
         transfer_rounds=transfer_rounds,
         snapshot_rows=snapshot_rows,
+        warnings=warnings,
     )
 
 
@@ -494,7 +559,7 @@ def load_districts_from_csv(path: Path) -> tuple[list[DistrictData], list[str]]:
     districts: list[DistrictData] = []
     warnings: list[str] = []
     for raw_district, rows in frame.groupby("district", sort=True):
-        district = re.sub(r"\s+Elected member:.*$", "", str(raw_district)).strip()
+        district = district_name(str(raw_district))
         candidate_meta: dict[str, dict[str, str]] = {}
 
         def candidate_info(raw: str, party_field: str = "") -> tuple[str, str]:
@@ -514,7 +579,7 @@ def load_districts_from_csv(path: Path) -> tuple[list[DistrictData], list[str]]:
                         party = suffix
                         break
                 if not party:
-                    party = "Independent"
+                    party = UNKNOWN_PARTY
             return label, party
 
         for _, row in rows.iterrows():
@@ -533,7 +598,7 @@ def load_districts_from_csv(path: Path) -> tuple[list[DistrictData], list[str]]:
             candidate, _party = candidate_info(row.source_candidate, row.get("source_party", ""))
             first_preferences[candidate] = int(row.votes)
         rounds: list[tuple[str, dict[str, int]]] = []
-        for round_number, round_rows in rows.groupby("round", sort=True):
+        for round_number, round_rows in rows.groupby(pd.to_numeric(rows["round"]), sort=True):
             transferred = round_rows[round_rows.flow_type == "transferred"]
             if transferred.empty:
                 continue
@@ -545,13 +610,13 @@ def load_districts_from_csv(path: Path) -> tuple[list[DistrictData], list[str]]:
                 destination, _ = candidate_info(row.destination_candidate, row.get("destination_party", ""))
                 amounts[destination] = amounts.get(destination, 0) + int(row.votes)
             rounds.append((excluded, amounts))
-            if str(round_number) == "1":
+            if round_number == 1:
                 # The excluded candidate has no retained row at round one;
                 # their published first-preference parcel is the transfer sum.
                 first_preferences.setdefault(excluded, sum(amounts.values()))
         for candidate, info in candidate_meta.items():
-            if info["party"] == "Independent":
-                warnings.append(f"{district}: {candidate} has no party text in CSV; treated as Independent")
+            if info["party"] == UNKNOWN_PARTY:
+                warnings.append(f"{district}: {candidate} has no party text in CSV; shown as other")
         if first_preferences and rounds:
             districts.append(
                 DistrictData(district, str(rows.iloc[0].source_url), candidate_meta, first_preferences, rounds, [])
@@ -666,16 +731,22 @@ def main() -> int:
     dashboard = args.output_dir / "victoria_2026_preference_flows.html"
     flow_csv = args.output_dir / "victoria_2026_preference_flows.csv"
     notes = args.output_dir / "retrieval_notes.txt"
+    party_warnings = [warning for district in parsed for warning in district.warnings]
     build_dashboard(parsed, dashboard, retrieved)
     write_flow_csv(parsed, flow_csv)
     notes.write_text(
         "Victorian Legislative Assembly preference-flow extraction\n"
         f"Retrieved: {retrieved}\n"
         f"Districts with a parsed distribution: {len(parsed)} of {len(pages)} discovered\n"
-        + "\n".join(f"Skipped {name}: {reason}" for name, reason in skipped)
-        + "\n",
+        "Party source: Candidate/Party table on each district results page, "
+        "cross-checked against the distribution table headers\n"
+        f"Party warnings: {len(party_warnings)}\n"
+        + "".join(f"Skipped {name}: {reason}\n" for name, reason in skipped)
+        + "".join(f"Party warning: {warning}\n" for warning in party_warnings),
         encoding="utf-8",
     )
+    for warning in party_warnings:
+        print(f"Party warning: {warning}", file=sys.stderr)
     print(f"\nWrote {dashboard}")
     print(f"Wrote {flow_csv}")
     print(f"Wrote {notes}")
