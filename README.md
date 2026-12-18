@@ -9,7 +9,7 @@ The chart distinguishes two kinds of bands:
 
 Band colours identify the party of the candidate whose pile is being carried or transferred. Colours are the parties' own brand colours, taken from their websites: Labor red, Liberal blue, Greens green and One Nation orange. The Nationals use a lighter tint of the Liberal blue, and the legend groups both as the Coalition (they compete only in Ripon, where the two shades tell them apart). Other parties and independents are grey. Candidate tallies and source details are available on hover.
 
-**Live dashboard:** https://gumble66.github.io/vic2026-preference-alluvial/
+**Live dashboard:** https://gumble66.github.io/vic2026-preference-alluvial/ (link straight to a seat with `#District-Name`, e.g. `#Albert-Park`). It works on phones: pick a district from the native list and swipe sideways through the count stages.
 
 ## Run it
 

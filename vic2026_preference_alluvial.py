@@ -10,6 +10,8 @@ candidate at that count stage.
 from __future__ import annotations
 
 import argparse
+import html
+import json
 import re
 import sys
 from dataclasses import dataclass, field
@@ -21,8 +23,10 @@ from urllib.parse import urljoin
 
 import pandas as pd
 import plotly.graph_objects as go
+import plotly.io
 import requests
 from bs4 import BeautifulSoup
+from plotly.offline import get_plotlyjs
 
 BASE_URL = "https://www.vec.vic.gov.au"
 DISTRICT_INDEX = f"{BASE_URL}/results/2026-results/district-election-page"
@@ -329,10 +333,13 @@ def parse_district(name: str, district_url: str, session: requests.Session) -> D
 
 # Figure geometry. Node positions are computed from these so that each node gets
 # its true pixel height and nodes in a column never overlap.
-FIGURE_HEIGHT = 1000
-MARGIN_TOP = 60
-MARGIN_BOTTOM = 55
-SANKEY_DOMAIN_Y = (0.04, 0.93)
+FIGURE_HEIGHT = 900
+MARGIN_TOP = 34
+MARGIN_BOTTOM = 10
+SANKEY_DOMAIN_X = (0.0, 1.0)
+SANKEY_DOMAIN_Y = (0.0, 1.0)
+CHART_MIN_WIDTH = 960  # narrower screens scroll sideways instead of squashing the stages
+STAGE_WIDTH_PX = 150  # districts with many count stages get a wider chart
 NODE_PAD_PX = 12
 
 
@@ -478,7 +485,7 @@ def make_sankey(district: DistrictData) -> go.Sankey:
     stage_labels = ["1st preferences"] + [f"After exclusion {i}" for i in range(1, rounds + 1)]
     return go.Sankey(
         arrangement="fixed",
-        domain={"x": [0.02, 0.98], "y": list(SANKEY_DOMAIN_Y)},
+        domain={"x": list(SANKEY_DOMAIN_X), "y": list(SANKEY_DOMAIN_Y)},
         node={
             "label": labels,
             "color": colours,
@@ -503,104 +510,148 @@ def make_sankey(district: DistrictData) -> go.Sankey:
     )
 
 
-def make_annotations(trace: go.Sankey, retrieved: str) -> list[dict[str, Any]]:
-    annotations: list[dict[str, Any]] = []
-    for index, (label, groups) in enumerate(PARTY_LABELS):
-        swatches = "".join(f'<span style="color:{PARTY_COLOURS[group]}">●</span>' for group in groups)
-        annotations.append(
-            {
-                "text": f"{swatches} {label}",
-                "xref": "paper",
-                "yref": "paper",
-                "x": 0.02 + index * 0.19,
-                "y": 0.975,
-                "showarrow": False,
-                "font": {"size": 11, "color": PARTY_COLOURS[groups[0]]},
-                "xanchor": "left",
-            }
-        )
-
+def stage_annotations(trace: go.Sankey) -> list[dict[str, Any]]:
+    """Column headings ("First preferences", "After exclusion 1", ...) above each stage."""
     stages = sorted({round(float(value), 6) for value in (trace.node.x or [])})
-    stage_labels = ["First preferences"] + [f"After exclusion {number}" for number in range(1, len(stages))]
-    for position, (x_value, label) in enumerate(zip(stages, stage_labels)):
-        annotations.append(
-            {
-                "text": label,
-                "xref": "paper",
-                "yref": "paper",
-                "x": 0.02 + 0.96 * x_value,
-                "y": 0.945,
-                "showarrow": False,
-                "font": {"size": 9, "color": "#333"},
-                "xanchor": "center",
-            }
-        )
-    annotations.append(
+    labels = ["First preferences"] + [f"After exclusion {number}" for number in range(1, len(stages))]
+    left, right = SANKEY_DOMAIN_X
+    return [
         {
-            "text": f"Bands retain the originating party's colour. Candidate counts are shown on nodes. VEC data retrieved {retrieved}.",
+            "text": label,
             "xref": "paper",
             "yref": "paper",
-            "x": 0.02,
-            "y": -0.015,
+            "x": left + (right - left) * x_value,
+            "y": 1.0,
+            "yanchor": "bottom",
+            "yshift": 6,
             "showarrow": False,
-            "font": {"size": 10, "color": "#444"},
-            "xanchor": "left",
+            "font": {"size": 10, "color": "#333"},
+            "xanchor": "left" if position == 0 else "right" if position == len(stages) - 1 else "center",
         }
-    )
-    return annotations
+        for position, (x_value, label) in enumerate(zip(stages, labels))
+    ]
 
 
-def build_dashboard(data: list[DistrictData], output: Path, retrieved: str) -> None:
-    if not data:
-        raise ValueError("No districts were parsed successfully")
-    figure = go.Figure()
-    traces: list[go.Sankey] = []
-    for index, district in enumerate(data):
-        trace = make_sankey(district)
-        trace.visible = index == 0
-        figure.add_trace(trace)
-        traces.append(trace)
-
-    buttons = []
-    for selected, district in enumerate(data):
-        visible = [False] * len(data)
-        visible[selected] = True
-        buttons.append(
-            {
-                "label": district.district,
-                "method": "update",
-                "args": [
-                    {"visible": visible},
-                    {
-                        "annotations": make_annotations(traces[selected], retrieved),
-                    },
-                ],
-            }
-        )
-
+def district_figure(district: DistrictData) -> dict[str, Any]:
+    trace = make_sankey(district)
+    figure = go.Figure(trace)
     figure.update_layout(
         font={"family": "Arial, sans-serif", "size": 11},
         height=FIGURE_HEIGHT,
-        margin={"l": 20, "r": 20, "t": MARGIN_TOP, "b": MARGIN_BOTTOM},
+        margin={"l": 10, "r": 10, "t": MARGIN_TOP, "b": MARGIN_BOTTOM},
         paper_bgcolor="white",
-        annotations=make_annotations(traces[0], retrieved),
-        updatemenus=[
-            {
-                "buttons": buttons,
-                "direction": "down",
-                "showactive": True,
-                "x": 0.02,
-                "xanchor": "left",
-                "y": 1.06,
-                "yanchor": "top",
-                "active": 0,
-            }
-        ],
-        meta={"retrieved_utc": retrieved},
+        annotations=stage_annotations(trace),
     )
+    return json.loads(plotly.io.to_json(figure, validate=False))
 
+
+def legend_html() -> str:
+    items = []
+    for label, groups in PARTY_LABELS:
+        swatches = "".join(
+            f'<span class="swatch" style="background:{PARTY_COLOURS[group]}"></span>' for group in groups
+        )
+        items.append(f"<li>{swatches}{html.escape(label)}</li>")
+    return "".join(items)
+
+
+def build_dashboard(data: list[DistrictData], output: Path, retrieved: str) -> None:
+    """Write one standalone page: a native district picker that draws one district at a time.
+
+    A native <select> works with touch (Plotly's own dropdown cannot be scrolled on a phone),
+    and drawing one chart at a time keeps memory low on mobile browsers.
+    """
+    if not data:
+        raise ValueError("No districts were parsed successfully")
+    payload = [
+        {
+            "name": district.district,
+            "url": district.distribution_url,
+            "minWidth": max(CHART_MIN_WIDTH, STAGE_WIDTH_PX * (len(figure["layout"]["annotations"]))),
+            "figure": figure,
+        }
+        for district, figure in ((district, district_figure(district)) for district in data)
+    ]
+    payload_json = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
+    options = "".join(
+        f'<option value="{index}">{html.escape(district.district)}</option>' for index, district in enumerate(data)
+    )
+    page = (
+        DASHBOARD_TEMPLATE.replace("__PLOTLYJS__", get_plotlyjs())
+        .replace("__OPTIONS__", options)
+        .replace("__LEGEND__", legend_html())
+        .replace("__RETRIEVED__", html.escape(retrieved))
+        .replace("__PAYLOAD__", payload_json)
+    )
     output.parent.mkdir(parents=True, exist_ok=True)
-    figure.write_html(output, include_plotlyjs=True, full_html=True, auto_open=False)
+    output.write_text(page, encoding="utf-8")
+
+
+DASHBOARD_TEMPLATE = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Victorian 2026 lower house preference flows</title>
+<style>
+  body { margin: 0; font-family: Arial, sans-serif; color: #202021; background: #fff; }
+  header { padding: 12px 16px 4px; }
+  h1 { font-size: 18px; margin: 0 0 10px; }
+  label { font-size: 14px; margin-right: 6px; }
+  select { font-size: 16px; padding: 6px 8px; max-width: 100%; }
+  ul.legend { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 6px 16px;
+    font-size: 13px; }
+  ul.legend li { display: flex; align-items: center; }
+  .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 3px; }
+  .hint { font-size: 12px; color: #555; margin: 8px 0 0; }
+  .scroller { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  footer { font-size: 12px; color: #555; padding: 4px 16px 16px; }
+  footer a { color: #555; }
+  @media (min-width: 700px) { .hint { display: none; } }
+</style>
+<script>__PLOTLYJS__</script>
+</head>
+<body>
+<header>
+  <h1>Victorian 2026 lower house preference flows</h1>
+  <label for="district">District</label>
+  <select id="district">__OPTIONS__</select>
+  <ul class="legend">__LEGEND__</ul>
+  <p class="hint">Swipe sideways to see every count stage. Tap a band or candidate for details.</p>
+</header>
+<div class="scroller"><div id="chart"></div></div>
+<footer>
+  Bands keep the colour of the party whose votes they carry. Counts from the VEC
+  <a id="source" href="#" rel="noopener">distribution of preferences</a>, retrieved __RETRIEVED__.
+</footer>
+<script>
+  const districts = __PAYLOAD__;
+  const picker = document.getElementById("district");
+  const source = document.getElementById("source");
+  const config = { responsive: true, displaylogo: false };
+  function show(index) {
+    const district = districts[index];
+    picker.value = String(index);
+    source.href = district.url;
+    document.getElementById("chart").style.minWidth = district.minWidth + "px";
+    Plotly.react("chart", district.figure.data, district.figure.layout, config);
+  }
+  function indexFromHash() {
+    const name = decodeURIComponent(location.hash.slice(1)).replace(/-/g, " ").toLowerCase();
+    const found = districts.findIndex((d) => d.name.toLowerCase() === name);
+    return found >= 0 ? found : 0;
+  }
+  picker.addEventListener("change", () => {
+    const index = Number(picker.value);
+    history.replaceState(null, "", "#" + encodeURIComponent(districts[index].name.replace(/ /g, "-")));
+    show(index);
+  });
+  window.addEventListener("hashchange", () => show(indexFromHash()));
+  show(indexFromHash());
+</script>
+</body>
+</html>
+"""
 
 
 def load_districts_from_csv(path: Path) -> tuple[list[DistrictData], list[str]]:
