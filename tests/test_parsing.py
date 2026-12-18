@@ -6,14 +6,14 @@ def test_party_group_majors_and_other():
     assert party_group("Liberal") == "liberal"
     assert party_group("The Nationals") == "nationals"
     assert party_group("The Greens") == "greens"
-    assert party_group("One Nation Victoria") == "other"
+    assert party_group("One Nation Victoria") == "one_nation"
+    assert party_group("Family First") == "other"
     assert party_group("") == "other"
 
 
 def test_party_group_does_not_match_lookalike_parties():
     assert party_group("Labour DLP") == "other"
     assert party_group("Libertarian (formerly Liberal Democrats)") == "other"
-    assert party_group("One Nation Victoria") == "other"
     assert party_group("Australian Labor Party ") == "labor"
 
 

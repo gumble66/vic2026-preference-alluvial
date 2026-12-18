@@ -28,13 +28,21 @@ BASE_URL = "https://www.vec.vic.gov.au"
 DISTRICT_INDEX = f"{BASE_URL}/results/2026-results/district-election-page"
 USER_AGENT = "VictorianPreferenceFlowCharts/1.0 (educational analysis)"
 
-# Major-party colours requested by the user. Nationals use a lighter shade of
-# Liberal blue; Greens use green. All other parties and independents are grey.
+# Labor, Liberal, Nationals, Greens and One Nation get their own colours; all other
+# parties and independents are grey.
+# Brand colours taken from each party's own website CSS (checked 18 Dec 2026):
+# Labor: viclabor.com.au --brand-colors---labor-red (alp.org.au uses the same red).
+# Liberal: liberal.org.au, its most-used brand colour.
+# Nationals: vic.nationals.org.au theme-color / --wp--preset--color--accent (green).
+# Greens: greens.org.au logo green, the brighter of its two main greens, which keeps
+#   it apart from the Nationals' darker green.
+# One Nation: onenation.org.au --gcid-secondary-color (orange).
 PARTY_COLOURS = {
-    "labor": "#D71920",
-    "liberal": "#003F7D",
-    "nationals": "#5B9BD5",
-    "greens": "#00843D",
+    "labor": "#E43840",
+    "liberal": "#003388",
+    "nationals": "#0B6E42",
+    "greens": "#00A651",
+    "one_nation": "#F36C21",
     "other": "#888888",
 }
 
@@ -43,6 +51,7 @@ PARTY_LABELS = [
     ("liberal", "Liberal"),
     ("nationals", "Nationals"),
     ("greens", "Greens"),
+    ("one_nation", "One Nation"),
     ("other", "Other parties / independents"),
 ]
 
@@ -54,6 +63,7 @@ PARTY_SUFFIXES = [
     ("The Nationals", "nationals"),
     ("Nationals", "nationals"),
     ("The Greens", "greens"),
+    ("One Nation Victoria", "one_nation"),
     ("Liberal", "liberal"),
 ]
 
@@ -87,6 +97,7 @@ MAJOR_PARTY_NAMES = {
     "liberal": {"liberal", "liberal party", "liberal party of australia", "liberal party of australia (victoria)"},
     "nationals": {"the nationals", "nationals", "national party", "national party of australia - victoria"},
     "greens": {"the greens", "greens", "australian greens", "the australian greens - victoria"},
+    "one_nation": {"one nation victoria", "one nation", "pauline hanson's one nation"},
 }
 
 
@@ -456,7 +467,7 @@ def make_annotations(trace: go.Sankey, retrieved: str) -> list[dict[str, Any]]:
                 "text": f"● {label}",
                 "xref": "paper",
                 "yref": "paper",
-                "x": 0.02 + index * 0.19,
+                "x": 0.02 + index * 0.16,
                 "y": 0.925,
                 "showarrow": False,
                 "font": {"size": 11, "color": PARTY_COLOURS[group]},

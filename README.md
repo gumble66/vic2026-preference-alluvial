@@ -7,7 +7,7 @@ The chart distinguishes two kinds of bands:
 - **Retained votes**: a continuing candidate's existing tally carried into the next stage.
 - **Transferred preferences**: votes from the excluded candidate allocated to the next continuing candidate marked on the ballot.
 
-Band colours identify the party of the candidate whose pile is being carried or transferred. Labor is red, Liberal is dark blue, Nationals is a lighter Liberal blue, Greens are green, and other parties or independents are grey. Candidate tallies and source details are available on hover.
+Band colours identify the party of the candidate whose pile is being carried or transferred. Each colour is the party's own brand colour, taken from its website: Labor red, Liberal blue, Nationals dark green, Greens bright green and One Nation orange. Other parties and independents are grey. Candidate tallies and source details are available on hover.
 
 ## Run it
 
@@ -47,7 +47,7 @@ make scrape DISTRICT="Albert Park"
 
 The script discovers district pages from the [VEC 2026 district results](https://www.vec.vic.gov.au/results/2026-results/district-election-page) and follows each page's full preference distribution link. It records the VEC source URL in the CSV and retrieval time in the notes and dashboard. The VEC may revise results while counts are being rechecked, so rerun the script to refresh the charts.
 
-Each candidate's party comes from the Candidate/Party table on their district results page, joined to the distribution table by normalised name and cross-checked against the party shown in the distribution table header. A blank VEC party cell is recorded as Independent. Unmatched names and disagreements are listed as party warnings in `retrieval_notes.txt`. Only the exact party names for Labor, Liberal, Nationals and Greens get their colours, so look-alikes such as Labour DLP stay grey.
+Each candidate's party comes from the Candidate/Party table on their district results page, joined to the distribution table by normalised name and cross-checked against the party shown in the distribution table header. A blank VEC party cell is recorded as Independent. Unmatched names and disagreements are listed as party warnings in `retrieval_notes.txt`. Only the exact party names for Labor, Liberal, Nationals, Greens and One Nation get their colours, so look-alikes such as Labour DLP stay grey.
 
 These plots show the transfers reported at each exclusion stage. They do not reconstruct every voter's complete ranked list. The visualisation is based on the VEC's published transfer totals, and the CSV retains the underlying links for review.
 
