@@ -1,5 +1,5 @@
 Victorian Legislative Assembly preference-flow extraction
-Retrieved: 2026-12-18 02:17 UTC
+Retrieved: 2026-12-18 02:21 UTC
 Districts with a parsed distribution: 88 of 88 discovered
 Party source: Candidate/Party table on each district results page, cross-checked against the distribution table headers
 Party warnings: 0

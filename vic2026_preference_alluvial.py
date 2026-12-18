@@ -327,6 +327,44 @@ def parse_district(name: str, district_url: str, session: requests.Session) -> D
     )
 
 
+# Figure geometry. Node positions are computed from these so that each node gets
+# its true pixel height and nodes in a column never overlap.
+FIGURE_HEIGHT = 1000
+MARGIN_TOP = 60
+MARGIN_BOTTOM = 55
+SANKEY_DOMAIN_Y = (0.04, 0.93)
+NODE_PAD_PX = 12
+
+
+def sankey_height_px() -> float:
+    return (FIGURE_HEIGHT - MARGIN_TOP - MARGIN_BOTTOM) * (SANKEY_DOMAIN_Y[1] - SANKEY_DOMAIN_Y[0])
+
+
+def stacked_node_centres(
+    columns: list[list[int]], height: float | None = None, pad: float = NODE_PAD_PX
+) -> list[list[float]]:
+    """Return each node's normalised vertical centre (0 = top) for Plotly's fixed arrangement.
+
+    Plotly scales every node by one factor, set by the column that has the least room:
+    (height - (nodes - 1) * pad) / column total. Nodes are stacked top to bottom at that
+    scale, and each column's spare height is shared out as equal gaps, so no node can
+    overflow into its neighbour however large it is.
+    """
+    height = sankey_height_px() if height is None else height
+    scale = min((height - (len(column) - 1) * pad) / sum(column) for column in columns if column and sum(column) > 0)
+    centres: list[list[float]] = []
+    for column in columns:
+        heights = [value * scale for value in column]
+        gap = (height - sum(heights)) / (len(column) - 1) if len(column) > 1 else 0.0
+        top = 0.0 if len(column) > 1 else (height - heights[0]) / 2
+        column_centres = []
+        for node_height in heights:
+            column_centres.append(min(max((top + node_height / 2) / height, 0.001), 0.999))
+            top += node_height + gap
+        centres.append(column_centres)
+    return centres
+
+
 def rgba(hex_colour: str, alpha: float = 0.42) -> str:
     value = hex_colour.lstrip("#")
     red, green, blue = (int(value[i : i + 2], 16) for i in (0, 2, 4))
@@ -398,11 +436,17 @@ def make_sankey(district: DistrictData) -> go.Sankey:
         values_by_stage.append(next_running)
         running = next_running
 
-    for stage_number, stage_candidates in enumerate(stages):
-        # Keep candidate ordering stable from column to column. This reduces
-        # unnecessary crossings as candidates are eliminated.
-        original_order = list(district.first_preferences)
-        stage_candidates = sorted(stage_candidates, key=original_order.index)
+    # Keep candidate ordering stable from column to column. This reduces
+    # unnecessary crossings as candidates are eliminated.
+    original_order = list(district.first_preferences)
+    ordered_stages = [sorted(stage, key=original_order.index) for stage in stages]
+    stage_tallies = [
+        [values_by_stage[number].get(candidate, 0) for candidate in stage]
+        for number, stage in enumerate(ordered_stages)
+    ]
+    stage_y = stacked_node_centres(stage_tallies)
+
+    for stage_number, stage_candidates in enumerate(ordered_stages):
         for position, candidate in enumerate(stage_candidates):
             node_index[(stage_number, candidate)] = len(labels)
             party = district.candidates[candidate]["party"]
@@ -412,7 +456,7 @@ def make_sankey(district: DistrictData) -> go.Sankey:
             colours.append(PARTY_COLOURS[group])
             customdata.append([candidate, party or "Independent / not stated", tally, stage_number])
             x.append(stage_number / max(1, len(stages) - 1))
-            y.append((position + 1) / (len(stage_candidates) + 1))
+            y.append(stage_y[stage_number][position])
 
     source_indices: list[int] = []
     target_indices: list[int] = []
@@ -434,14 +478,14 @@ def make_sankey(district: DistrictData) -> go.Sankey:
     stage_labels = ["1st preferences"] + [f"After exclusion {i}" for i in range(1, rounds + 1)]
     return go.Sankey(
         arrangement="fixed",
-        domain={"x": [0.02, 0.98], "y": [0.04, 0.82]},
+        domain={"x": [0.02, 0.98], "y": list(SANKEY_DOMAIN_Y)},
         node={
             "label": labels,
             "color": colours,
             "customdata": customdata,
             "x": x,
             "y": y,
-            "pad": 12,
+            "pad": NODE_PAD_PX,
             "thickness": 14,
             "line": {"color": "rgba(45,45,45,0.45)", "width": 0.5},
             "hovertemplate": "%{customdata[0]}<br>%{customdata[1]}<br>Stage tally: %{customdata[2]:,}<extra></extra>",
@@ -469,7 +513,7 @@ def make_annotations(trace: go.Sankey, retrieved: str) -> list[dict[str, Any]]:
                 "xref": "paper",
                 "yref": "paper",
                 "x": 0.02 + index * 0.19,
-                "y": 0.925,
+                "y": 0.975,
                 "showarrow": False,
                 "font": {"size": 11, "color": PARTY_COLOURS[groups[0]]},
                 "xanchor": "left",
@@ -485,7 +529,7 @@ def make_annotations(trace: go.Sankey, retrieved: str) -> list[dict[str, Any]]:
                 "xref": "paper",
                 "yref": "paper",
                 "x": 0.02 + 0.96 * x_value,
-                "y": 0.845,
+                "y": 0.945,
                 "showarrow": False,
                 "font": {"size": 9, "color": "#333"},
                 "xanchor": "center",
@@ -536,8 +580,8 @@ def build_dashboard(data: list[DistrictData], output: Path, retrieved: str) -> N
 
     figure.update_layout(
         font={"family": "Arial, sans-serif", "size": 11},
-        height=760,
-        margin={"l": 20, "r": 20, "t": 155, "b": 55},
+        height=FIGURE_HEIGHT,
+        margin={"l": 20, "r": 20, "t": MARGIN_TOP, "b": MARGIN_BOTTOM},
         paper_bgcolor="white",
         annotations=make_annotations(traces[0], retrieved),
         updatemenus=[
@@ -547,7 +591,7 @@ def build_dashboard(data: list[DistrictData], output: Path, retrieved: str) -> N
                 "showactive": True,
                 "x": 0.02,
                 "xanchor": "left",
-                "y": 1.13,
+                "y": 1.06,
                 "yanchor": "top",
                 "active": 0,
             }
